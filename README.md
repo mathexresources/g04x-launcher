@@ -103,7 +103,8 @@ Space Grotesk numerals, system Roboto text (sharper than Inter on the 480p panel
   retro car-radio LCD with jumping dolphins, an equalizer and a scrolling title, all in the bulb's colour.
 - **Alarm with a task** (per alarm, step 2 → Úkol): no snooze, one 1-minute mute; it stops only after scanning a
   QR code in another room and solving 3 math problems on the phone – served by [`wake-server/`](wake-server/) on
-  the RPi. Emergency stop appears if the server is unreachable.
+  the RPi. Emergency stop appears if the server is unreachable. Or without a server: 10 math problems right on the
+  clock (4 choices each, a mistake costs one step back, the ringing gets quieter only while you keep answering).
 - **Radio after the alarm**: Settings → Budík → pick a ★ favourite station that starts when you press Stop.
 - **Settings** on a full screen: sections on the left (weather, printer, light, microphone, system), saved instantly.
 - Secondary screens (alarms, radio, light, printer, settings…) return to the home screen in standby after 30 s idle.

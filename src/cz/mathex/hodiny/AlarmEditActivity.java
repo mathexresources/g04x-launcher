@@ -19,7 +19,9 @@ import java.util.Locale;
 public class AlarmEditActivity extends BaseActivity {
     private int id = -1;
     private int days;
-    private boolean print, task;
+    private boolean print;
+    private int task;
+    private TextView taskSub;
     private WheelView hours, minutes;
     private TextView when1, when2;
     private LinearLayout step1, step2, daysBox;
@@ -41,7 +43,7 @@ public class AlarmEditActivity extends BaseActivity {
         int m0 = a != null ? a.minute : Prefs.get(this).getInt("last_m", 0);
         days = a != null ? a.days : 0;
         print = a != null ? a.print : Prefs.get(this).getBoolean("last_print", true);
-        task = a != null ? a.task : Prefs.get(this).getBoolean("last_task", false);
+        task = a != null ? a.task : Prefs.get(this).getInt("last_task_type", Alarms.TASK_NONE);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
@@ -179,7 +181,8 @@ public class AlarmEditActivity extends BaseActivity {
         tr.addView(Ui.icon(this, R.drawable.ic_alarm, Ui.INK, .05f));
         LinearLayout tcol = Ui.box(this, true);
         tcol.addView(Ui.text(this, "Úkol", .038f, Ui.INK));
-        tcol.addView(Ui.text(this, "QR v kuchyni + 3 příklady", .027f, Ui.DIM));
+        taskSub = Ui.text(this, "", .027f, Ui.DIM);
+        tcol.addView(taskSub);
         LinearLayout.LayoutParams tcl = Ui.lp(0, -2, 1f);
         tcl.leftMargin = px(.02f);
         tr.addView(tcol, tcl);
@@ -189,12 +192,13 @@ public class AlarmEditActivity extends BaseActivity {
         tr.addView(taskPill, new LinearLayout.LayoutParams(px(.15f), px(.085f)));
         tr.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                if (!task && !WakeTask.configured(AlarmEditActivity.this)) {
-                    android.widget.Toast.makeText(AlarmEditActivity.this,
-                            "Nejdřív nastav server úkolu: Nastavení → Budík", android.widget.Toast.LENGTH_LONG).show();
-                    return;
-                }
-                task = !task;
+                // VYP → příklady na hodinách → QR v kuchyni (jen se serverem) → VYP
+                if (task == Alarms.TASK_NONE) task = Alarms.TASK_MATH;
+                else if (task == Alarms.TASK_MATH) {
+                    task = WakeTask.configured(AlarmEditActivity.this) ? Alarms.TASK_QR : Alarms.TASK_NONE;
+                    if (task == Alarms.TASK_NONE) android.widget.Toast.makeText(AlarmEditActivity.this,
+                            "Úkol s QR kódem potřebuje server: Nastavení → Budík", android.widget.Toast.LENGTH_SHORT).show();
+                } else task = Alarms.TASK_NONE;
                 render2();
             }
         });
@@ -321,9 +325,12 @@ public class AlarmEditActivity extends BaseActivity {
         printPill.setText(print ? "ZAP" : "VYP");
         printPill.setTextColor(print ? Ui.ON_AMBER : Ui.DIM);
         printPill.setBackground(Ui.round(print ? Ui.AMBER : Ui.TILE_PRESSED, px(.05f)));
-        taskPill.setText(task ? "ZAP" : "VYP");
-        taskPill.setTextColor(task ? Ui.ON_AMBER : Ui.DIM);
-        taskPill.setBackground(Ui.round(task ? Ui.AMBER : Ui.TILE_PRESSED, px(.05f)));
+        boolean on = task != Alarms.TASK_NONE;
+        taskPill.setText(task == Alarms.TASK_QR ? "QR" : task == Alarms.TASK_MATH ? "10×" : "VYP");
+        taskPill.setTextColor(on ? Ui.ON_AMBER : Ui.DIM);
+        taskPill.setBackground(Ui.round(on ? Ui.AMBER : Ui.TILE_PRESSED, px(.05f)));
+        taskSub.setText(task == Alarms.TASK_QR ? "QR v kuchyni + 3 příklady" : task == Alarms.TASK_MATH
+                ? "10 příkladů na budíku" : "ťukni pro výběr");
         updateWhen();
     }
 
@@ -356,7 +363,7 @@ public class AlarmEditActivity extends BaseActivity {
         a.task = c.task;
         a.on = true;
         Prefs.get(this).edit().putInt("last_h", a.hour).putInt("last_m", a.minute).putBoolean("last_print", a.print)
-                .putBoolean("last_task", a.task).apply();
+                .putInt("last_task_type", a.task).apply();
         Alarms.save(this, all);
         long t = Alarms.nextTrigger(a, System.currentTimeMillis());
         if (t > 0) {

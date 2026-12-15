@@ -17,7 +17,7 @@ import java.util.Calendar;
  */
 public class RingActivity extends Activity {
     private int alarmId;
-    private boolean sent, task;
+    private boolean sent, task, math;
     private TextView muteT, muteSub, infoT;
     private LinearLayout muteB;
 
@@ -81,7 +81,12 @@ public class RingActivity extends Activity {
         }
 
         Alarms.Alarm me = Alarms.find(Alarms.load(this), alarmId);
-        task = RingService.task || (me != null && me.task && WakeTask.configured(this));
+        task = RingService.task || (me != null && me.task == Alarms.TASK_QR && WakeTask.configured(this));
+        math = RingService.math || (me != null && me.task == Alarms.TASK_MATH);
+        if (math) {
+            buildMath();
+            return;
+        }
         if (task) cl.setText("Budík s úkolem");
         if (me != null && me.print) {
             LinearLayout pr = Ui.box(this, false);
@@ -140,6 +145,10 @@ public class RingActivity extends Activity {
         super.onResume();
         Ui.immersive(this);
         if (task && infoT != null) h.post(taskUi);
+        if (RingService.math && !math) { // služba se rozjela až po otevření obrazovky
+            recreate();
+            return;
+        }
         // služba se spouští asynchronně → chvíli počkat, než ověříme, že budík pořád zvoní
         h.postDelayed(new Runnable() {
             public void run() {
@@ -221,7 +230,151 @@ public class RingActivity extends Activity {
         }
     };
 
+    // ------------------------------------------------------------------ 10 příkladů na hodinách
+    private static final int MATH_COUNT = 10;
+    private int done, answer;
+    private TextView problemT, progressT;
+    private final TextView[] opts = new TextView[4];
+    private LinearLayout dots;
+    private final java.util.Random rnd = new java.util.Random();
+
+    private void buildMath() {
+        LinearLayout root = Ui.box(this, true);
+        root.setBackgroundColor(Ui.BG);
+        int pad = Ui.px(this, .05f);
+        root.setPadding(Ui.px(this, .067f), pad, Ui.px(this, .067f), pad);
+
+        LinearLayout top = Ui.box(this, false);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        Calendar c = Calendar.getInstance();
+        TextView time = Ui.text(this, c.get(Calendar.HOUR_OF_DAY) + ":" + (c.get(Calendar.MINUTE) < 10 ? "0" : "")
+                + c.get(Calendar.MINUTE), .075f, Ui.AMBER);
+        time.setTypeface(Ui.display());
+        top.addView(time);
+        progressT = Ui.text(this, "", .04f, Ui.DIM);
+        progressT.setGravity(Gravity.END);
+        top.addView(progressT, Ui.lp(0, -2, 1f));
+        root.addView(top);
+
+        dots = Ui.box(this, false);
+        dots.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < MATH_COUNT; i++) {
+            View d = new View(this);
+            LinearLayout.LayoutParams dl = Ui.lp(0, Ui.px(this, .018f), 1f);
+            if (i > 0) dl.leftMargin = Ui.px(this, .012f);
+            dots.addView(d, dl);
+        }
+        root.addView(dots, Ui.top(this, .02f));
+
+        problemT = Ui.text(this, "", .16f, Ui.INK);
+        problemT.setTypeface(Ui.display());
+        problemT.setGravity(Gravity.CENTER);
+        root.addView(problemT, Ui.lp(-1, 0, 1f));
+        problemT.setGravity(Gravity.CENTER);
+
+        for (int row = 0; row < 2; row++) {
+            LinearLayout r = Ui.box(this, false);
+            for (int col = 0; col < 2; col++) {
+                final int idx = row * 2 + col;
+                TextView o = Ui.text(this, "", .085f, Ui.INK);
+                o.setTypeface(Ui.medium());
+                o.setGravity(Gravity.CENTER);
+                o.setBackground(Ui.tile(this, Ui.TILE, .05f));
+                o.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        pick(idx);
+                    }
+                });
+                LinearLayout.LayoutParams ol = Ui.lp(0, -1, 1f);
+                if (col > 0) ol.leftMargin = Ui.px(this, .03f);
+                r.addView(o, ol);
+                opts[idx] = o;
+            }
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, Ui.px(this, .17f));
+            rl.topMargin = Ui.px(this, row == 0 ? 0 : .03f);
+            root.addView(r, rl);
+        }
+        setContentView(root);
+        nextProblem();
+    }
+
+    private void nextProblem() {
+        String text;
+        int k = rnd.nextInt(3);
+        if (k == 0) {
+            int a = 23 + rnd.nextInt(67), b = 12 + rnd.nextInt(68);
+            text = a + " + " + b;
+            answer = a + b;
+        } else if (k == 1) {
+            int a = 45 + rnd.nextInt(55), b = 12 + rnd.nextInt(a - 19);
+            text = a + " − " + b;
+            answer = a - b;
+        } else {
+            int a = 3 + rnd.nextInt(7), b = 11 + rnd.nextInt(9);
+            text = a + " × " + b;
+            answer = a * b;
+        }
+        problemT.setText(text + " = ?");
+        // 3 špatné možnosti blízko správné (typické chyby: ±1, ±2, ±10)
+        java.util.ArrayList<Integer> o = new java.util.ArrayList<Integer>();
+        o.add(answer);
+        int[] d = {1, -1, 2, -2, 10, -10, 9, 11, -9, -11, 3, -3};
+        while (o.size() < 4) {
+            int v = answer + d[rnd.nextInt(d.length)];
+            if (v > 0 && !o.contains(v)) o.add(v);
+        }
+        java.util.Collections.shuffle(o, rnd);
+        for (int i = 0; i < 4; i++) {
+            opts[i].setText(String.valueOf(o.get(i)));
+            opts[i].setTag(o.get(i));
+            opts[i].setBackground(Ui.tile(this, Ui.TILE, .05f));
+            opts[i].setTextColor(Ui.INK);
+            opts[i].setEnabled(true);
+        }
+        progressT.setText("příklad " + (done + 1) + " z " + MATH_COUNT);
+        for (int i = 0; i < MATH_COUNT; i++) {
+            dots.getChildAt(i).setBackground(Ui.round(i < done ? Ui.TEAL : i == done ? Ui.AMBER : Ui.TILE, Ui.px(this, .01f)));
+        }
+    }
+
+    private void pick(int idx) {
+        if (sent) return;
+        RingService.send(this, RingService.MATH_ACTIVE); // počítá → zvonění na chvíli tišeji
+        boolean ok = ((Integer) opts[idx].getTag()) == answer;
+        for (TextView o : opts) o.setEnabled(false);
+        if (ok) {
+            opts[idx].setBackground(Ui.tile(this, Ui.TEAL, .05f));
+            opts[idx].setTextColor(0xFF0B1F1E);
+            done++;
+        } else {
+            opts[idx].setBackground(Ui.tile(this, Ui.BAD, .05f));
+            opts[idx].setTextColor(0xFF1A0A0A);
+            for (TextView o : opts) if (((Integer) o.getTag()) == answer) { // ukázat správnou
+                o.setBackground(Ui.tile(this, Ui.TEAL_BG, .05f));
+                o.setTextColor(Ui.TEAL);
+            }
+            done = Math.max(0, done - 1); // chyba = o jeden zpátky
+        }
+        if (done >= MATH_COUNT) {
+            sent = true;
+            problemT.setText("Hotovo ☀");
+            RingService.send(this, RingService.MATH_DONE);
+            h.postDelayed(new Runnable() {
+                public void run() {
+                    finish();
+                }
+            }, 600);
+            return;
+        }
+        h.postDelayed(new Runnable() {
+            public void run() {
+                if (!isFinishing()) nextProblem();
+            }
+        }, ok ? 280 : 900);
+    }
+
     private void snooze() {
+        if (math) return; // s příklady tlačítka na hodinách nic nedělají
         if (task) { // úkol: tlačítka na hodinách jen ztlumí
             RingService.send(this, RingService.MUTE);
             return;
@@ -247,6 +400,7 @@ public class RingActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (math) return;
         snooze();
     }
 

@@ -451,7 +451,8 @@ public class SettingsActivity extends BaseActivity {
         }
         heading("Budík s úkolem");
         note("Budík ztichne, až naskenuješ QR kód v jiné místnosti (do minuty po ztlumení), a pak v mobilu "
-                + "vyřešíš 3 příklady. Zapíná se u každého budíku zvlášť (2. krok → Úkol). Potřebuje server wake-server na RPi.");
+                + "vyřešíš 3 příklady. Potřebuje server wake-server na RPi. Druhá možnost bez serveru: 10 příkladů přímo na budíku. "
+                + "Úkol se volí u každého budíku zvlášť (2. krok → Úkol).");
         field("Adresa serveru", WakeTask.base(this), WakeTask.DEFAULT_URL, android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_URI, new Saver() {
             public void save(String v) {
@@ -483,7 +484,7 @@ public class SettingsActivity extends BaseActivity {
             note("QR kód k vytištění otevři na počítači: " + WakeTask.qrPage(this));
             action("Zkušební budík s úkolem za 1 minutu", Ui.TILE, new Runnable() {
                 public void run() {
-                    Prefs.get(SettingsActivity.this).edit().putBoolean("test_task", true).apply();
+                    Prefs.get(SettingsActivity.this).edit().putInt("test_task_type", Alarms.TASK_QR).apply();
                     Alarms.test(SettingsActivity.this, 60);
                     Toast.makeText(SettingsActivity.this, "Za minutu zazvoní budík s úkolem", Toast.LENGTH_LONG).show();
                 }
@@ -491,6 +492,13 @@ public class SettingsActivity extends BaseActivity {
         }
 
         heading("Vyzkoušet");
+        action("Zkušební budík s 10 příklady za 1 minutu", Ui.TILE, new Runnable() {
+            public void run() {
+                Prefs.get(SettingsActivity.this).edit().putInt("test_task_type", Alarms.TASK_MATH).apply();
+                Alarms.test(SettingsActivity.this, 60);
+                Toast.makeText(SettingsActivity.this, "Za minutu zazvoní budík s příklady", Toast.LENGTH_LONG).show();
+            }
+        });
         action("Zkušební budík za 1 minutu", Ui.AMBER, new Runnable() {
             public void run() {
                 Alarms.test(SettingsActivity.this, 60);

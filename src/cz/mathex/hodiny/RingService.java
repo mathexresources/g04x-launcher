@@ -37,6 +37,9 @@ public class RingService extends Service {
 
     // stav úkolu (čte RingActivity)
     static volatile boolean task, muteUsed, serverDown, scanned;
+    static volatile boolean math; // 10 příkladů přímo na hodinách
+    static final String MATH_ACTIVE = "cz.mathex.hodiny.ring.MATH_ACTIVE";
+    static final String MATH_DONE = "cz.mathex.hodiny.ring.MATH_DONE";
     static volatile long mutedUntil;
     private long taskStart, scannedAt, lastOk;
     private boolean taskStarted; // server už o budíku ví
@@ -85,17 +88,25 @@ public class RingService extends Service {
                 wake.setReferenceCounted(false);
                 wake.acquire(AUTO_SNOOZE + 60000);
                 Alarms.Alarm al = Alarms.find(Alarms.load(this), alarmId);
-                boolean testTask = alarmId == 0 && Prefs.get(this).getBoolean("test_task", false);
-                Prefs.get(this).edit().remove("test_task").apply();
-                task = (testTask || (al != null && al.task)) && WakeTask.configured(this);
+                int type = alarmId == 0 ? Prefs.get(this).getInt("test_task_type", 0) : al != null ? al.task : 0;
+                Prefs.get(this).edit().remove("test_task_type").apply();
+                task = type == Alarms.TASK_QR && WakeTask.configured(this);
+                math = type == Alarms.TASK_MATH;
                 muteUsed = serverDown = scanned = false;
                 mutedUntil = 0;
-                if (task) wake.acquire(TASK_MAX + 60000);
+                if (task || math) wake.acquire(TASK_MAX + 60000);
                 foreground();
                 startSound();
                 if (task) startTask();
+                else if (math) h.postDelayed(mathCap, TASK_MAX);
                 else h.postDelayed(auto, AUTO_SNOOZE);
             }
+        } else if (math && MATH_ACTIVE.equals(a)) {
+            if (ringing) duck(); // počítá → na chvíli ztišit
+        } else if (math && MATH_DONE.equals(a)) {
+            if (ringing) dismiss(); // 10 příkladů hotovo
+        } else if (math && (SNOOZE.equals(a) || DISMISS.equals(a) || MUTE.equals(a))) {
+            // s příklady se budík neodkládá ani nevypíná jinak než jejich vyřešením
         } else if (task && (SNOOZE.equals(a) || MUTE.equals(a))) {
             if (ringing) mute(); // u úkolu se neodkládá, jen jednou ztlumí
         } else if (task && DISMISS.equals(a)) {
@@ -175,6 +186,32 @@ public class RingService extends Service {
         h.postDelayed(taskPoll, 2000);
     }
 
+    // ------------------------------------------------------------------ příklady na hodinách
+    private final Runnable unduck = new Runnable() {
+        public void run() {
+            try {
+                if (player != null) player.setVolume(1f, 1f);
+            } catch (Exception ignored) {
+            }
+        }
+    };
+
+    /** Při počítání je zvonění 8 s tišší; když přestane ťukat (lehne si), je zase naplno. */
+    private void duck() {
+        try {
+            if (player != null) player.setVolume(.25f, .25f);
+        } catch (Exception ignored) {
+        }
+        h.removeCallbacks(unduck);
+        h.postDelayed(unduck, 8000);
+    }
+
+    private final Runnable mathCap = new Runnable() {
+        public void run() {
+            if (ringing && math) stopAll(); // 30 min nikdo nepočítá – ať nezvoní donekonečna
+        }
+    };
+
     private void mute() {
         if (muteUsed || scanned) return;
         muteUsed = true;
@@ -239,14 +276,14 @@ public class RingService extends Service {
                 new Intent(this, RingService.class).setAction(DISMISS), PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder nb = new Notification.Builder(this)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle(task ? "⏰ Budík s úkolem" : "⏰ Budík")
-                .setContentText(task ? "Naskenuj QR kód v kuchyni" : "Ťukni pro otevření")
+                .setContentTitle(task || math ? "⏰ Budík s úkolem" : "⏰ Budík")
+                .setContentText(task ? "Naskenuj QR kód v kuchyni" : math ? "Vyřeš 10 příkladů" : "Ťukni pro otevření")
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setPriority(Notification.PRIORITY_MAX)
                 .setOngoing(true)
                 .setContentIntent(openPi)
                 .setFullScreenIntent(openPi, true); // druhá cesta, jak otevřít obrazovku budíku
-        if (!task) {
+        if (!task && !math) {
             nb.addAction(android.R.drawable.ic_media_pause, "Odložit", snoozePi)
                     .addAction(android.R.drawable.ic_lock_idle_alarm, "Vypnout", stopPi);
         }
@@ -335,7 +372,10 @@ public class RingService extends Service {
     private void stopAll() {
         ringing = false;
         task = false;
+        math = false;
         h.removeCallbacks(auto);
+        h.removeCallbacks(mathCap);
+        h.removeCallbacks(unduck);
         h.removeCallbacks(taskPoll);
         if (player != null) {
             try {

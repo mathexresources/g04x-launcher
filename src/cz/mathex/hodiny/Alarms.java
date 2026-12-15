@@ -18,6 +18,8 @@ import java.util.List;
  * Ukládají se jako JSON v SharedPreferences, naplánovaný je vždy jen ten nejbližší přes setAlarmClock.
  */
 final class Alarms {
+    static final int TASK_NONE = 0, TASK_QR = 1, TASK_MATH = 2;
+
     static final String[] DAY_NAMES = {"Po", "Út", "St", "Čt", "Pá", "So", "Ne"};
     static final int SNOOZE_MIN = 9;
     static final int SNOOZE_ID = -1;
@@ -27,7 +29,7 @@ final class Alarms {
         int id, hour, minute, days; // days: bit 0 = pondělí … bit 6 = neděle, 0 = jednorázový
         boolean on = true;
         boolean print; // po vypnutí vytisknout ranní zprávu
-        boolean task;  // budík s úkolem: ztichne až po QR v jiné místnosti + 3 příkladech (wake-server)
+        int task;      // úkol: 0 žádný, TASK_QR = QR v jiné místnosti + příklady v mobilu, TASK_MATH = 10 příkladů na hodinách
 
         String daysText() {
             if (days == 0) return "jednou";
@@ -68,7 +70,7 @@ final class Alarms {
                 a.days = o.optInt("d", 0);
                 a.on = o.optBoolean("on", true);
                 a.print = o.optBoolean("p", false);
-                a.task = o.optBoolean("t", false);
+                a.task = o.has("tt") ? o.optInt("tt", 0) : (o.optBoolean("t", false) ? TASK_QR : TASK_NONE);
                 out.add(a);
             }
         } catch (Exception ignored) {
@@ -85,7 +87,7 @@ final class Alarms {
         JSONArray arr = new JSONArray();
         try {
             for (Alarm a : list) {
-                arr.put(new JSONObject().put("id", a.id).put("h", a.hour).put("m", a.minute).put("d", a.days).put("on", a.on).put("p", a.print).put("t", a.task));
+                arr.put(new JSONObject().put("id", a.id).put("h", a.hour).put("m", a.minute).put("d", a.days).put("on", a.on).put("p", a.print).put("tt", a.task));
             }
         } catch (Exception ignored) {
         }
