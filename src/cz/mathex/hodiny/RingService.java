@@ -191,19 +191,23 @@ public class RingService extends Service {
         public void run() {
             try {
                 if (player != null) player.setVolume(1f, 1f);
+                else if (tone != null) tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, (int) TASK_MAX);
             } catch (Exception ignored) {
             }
         }
     };
 
-    /** Při počítání je zvonění 8 s tišší; když přestane ťukat (lehne si), je zase naplno. */
+    static final long MATH_IDLE = 30 * 1000L; // tak dlouho bez ťuknutí = asi usnul → zase naplno
+
+    /** Jakmile začne počítat, zvonění klesne na 10 % (spolubydlící); 30 s bez ťuknutí → zase naplno. */
     private void duck() {
         try {
-            if (player != null) player.setVolume(.25f, .25f);
+            if (player != null) player.setVolume(.1f, .1f);
+            if (tone != null) tone.stopTone();
         } catch (Exception ignored) {
         }
         h.removeCallbacks(unduck);
-        h.postDelayed(unduck, 8000);
+        h.postDelayed(unduck, MATH_IDLE);
     }
 
     private final Runnable mathCap = new Runnable() {

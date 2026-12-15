@@ -339,7 +339,7 @@ public class RingActivity extends Activity {
 
     private void pick(int idx) {
         if (sent) return;
-        RingService.send(this, RingService.MATH_ACTIVE); // počítá → zvonění na chvíli tišeji
+        RingService.send(this, RingService.MATH_ACTIVE); // počítá → zvonění na 10 %, hlídání nečinnosti od znova
         boolean ok = ((Integer) opts[idx].getTag()) == answer;
         for (TextView o : opts) o.setEnabled(false);
         if (ok) {
@@ -390,6 +390,15 @@ public class RingActivity extends Activity {
         sent = true;
         RingService.send(this, RingService.DISMISS);
         finish();
+    }
+
+    /** Příklady: jakékoli dotknutí obrazovky = počítá → zvonění hned na 10 %. */
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (math && !sent && e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+            RingService.send(this, RingService.MATH_ACTIVE);
+        }
+        return super.dispatchTouchEvent(e);
     }
 
     @Override
