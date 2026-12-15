@@ -1,0 +1,15 @@
+services:
+  wake:
+    build: .
+    container_name: hodiny-wake
+    restart: unless-stopped
+    ports:
+      - "8640:8640"
+    environment:
+      # tajný klíč mezi hodinami a serverem (stejný zadáš v hodinách: Nastavení → Budík)
+      WAKE_TOKEN: "${WAKE_TOKEN:?nastav WAKE_TOKEN v .env}"
+      # adresa, kterou otevře mobil po naskenování QR (IP RPi v domácí síti)
+      PUBLIC_URL: "${PUBLIC_URL:-http://192.168.0.101:8640}"
+      TZ: Europe/Prague
+    volumes:
+      - ./data:/data

@@ -449,6 +449,47 @@ public class SettingsActivity extends BaseActivity {
             });
             note("Hraje hned po stisku Vypnout (a po ranním tisku). Odložení rádio nepouští.");
         }
+        heading("Budík s úkolem");
+        note("Budík ztichne, až naskenuješ QR kód v jiné místnosti (do minuty po ztlumení), a pak v mobilu "
+                + "vyřešíš 3 příklady. Zapíná se u každého budíku zvlášť (2. krok → Úkol). Potřebuje server wake-server na RPi.");
+        field("Adresa serveru", WakeTask.base(this), WakeTask.DEFAULT_URL, android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_URI, new Saver() {
+            public void save(String v) {
+                Prefs.get(SettingsActivity.this).edit().putString("wake_url", v.trim()).apply();
+            }
+        });
+        field("Token (WAKE_TOKEN ze serveru)", WakeTask.token(this), "", android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, new Saver() {
+            public void save(String v) {
+                Prefs.get(SettingsActivity.this).edit().putString("wake_token", v.trim()).apply();
+            }
+        });
+        action("Otestovat spojení", Ui.TILE, new Runnable() {
+            public void run() {
+                new Thread(new Runnable() {
+                    public void run() {
+                        final org.json.JSONObject st = WakeTask.status(SettingsActivity.this);
+                        runOnUiThread(new Runnable() {
+                            public void run() {
+                                Toast.makeText(SettingsActivity.this, st != null ? "✓ Server funguje"
+                                        : "✗ Server neodpovídá nebo nesedí token", Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+        if (WakeTask.configured(this)) {
+            note("QR kód k vytištění otevři na počítači: " + WakeTask.qrPage(this));
+            action("Zkušební budík s úkolem za 1 minutu", Ui.TILE, new Runnable() {
+                public void run() {
+                    Prefs.get(SettingsActivity.this).edit().putBoolean("test_task", true).apply();
+                    Alarms.test(SettingsActivity.this, 60);
+                    Toast.makeText(SettingsActivity.this, "Za minutu zazvoní budík s úkolem", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
         heading("Vyzkoušet");
         action("Zkušební budík za 1 minutu", Ui.AMBER, new Runnable() {
             public void run() {

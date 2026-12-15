@@ -27,6 +27,19 @@ public class RingService extends Service {
     static final String START = "cz.mathex.hodiny.ring.START";
     static final String SNOOZE = "cz.mathex.hodiny.ring.SNOOZE";
     static final String DISMISS = "cz.mathex.hodiny.ring.DISMISS";
+    static final String MUTE = "cz.mathex.hodiny.ring.MUTE";         // úkol: ztlumit na minutu
+    static final String EMERGENCY = "cz.mathex.hodiny.ring.EMERGENCY"; // úkol: server nedostupný → vypnout
+
+    static final long MUTE_MS = 60 * 1000L;
+    static final long TASK_MAX = 30 * 60 * 1000L;     // úkol: nejdéle 30 min zvonění, pak ticho
+    static final long TASK_SOLVE_MAX = 20 * 60 * 1000L; // po QR max 20 min na příklady, pak se vypne i tak
+    static final long SERVER_DOWN = 45 * 1000L;       // tak dlouho bez odpovědi = nouzové vypnutí povoleno
+
+    // stav úkolu (čte RingActivity)
+    static volatile boolean task, muteUsed, serverDown, scanned;
+    static volatile long mutedUntil;
+    private long taskStart, scannedAt, lastOk;
+    private boolean taskStarted; // server už o budíku ví
 
     static final long AUTO_SNOOZE = 10 * 60 * 1000L;
     static final int MAX_AUTO_SNOOZES = 2;
@@ -69,11 +82,27 @@ public class RingService extends Service {
                 ringing = true;
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                 wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hodiny:ring");
+                wake.setReferenceCounted(false);
                 wake.acquire(AUTO_SNOOZE + 60000);
+                Alarms.Alarm al = Alarms.find(Alarms.load(this), alarmId);
+                boolean testTask = alarmId == 0 && Prefs.get(this).getBoolean("test_task", false);
+                Prefs.get(this).edit().remove("test_task").apply();
+                task = (testTask || (al != null && al.task)) && WakeTask.configured(this);
+                muteUsed = serverDown = scanned = false;
+                mutedUntil = 0;
+                if (task) wake.acquire(TASK_MAX + 60000);
                 foreground();
                 startSound();
-                h.postDelayed(auto, AUTO_SNOOZE);
+                if (task) startTask();
+                else h.postDelayed(auto, AUTO_SNOOZE);
             }
+        } else if (task && (SNOOZE.equals(a) || MUTE.equals(a))) {
+            if (ringing) mute(); // u úkolu se neodkládá, jen jednou ztlumí
+        } else if (task && DISMISS.equals(a)) {
+            // vypnout jde jen po vyřešení úkolu, nebo když server neodpovídá
+            if (ringing && serverDown) emergency();
+        } else if (EMERGENCY.equals(a)) {
+            if (ringing && task && serverDown) emergency();
         } else if (SNOOZE.equals(a)) {
             if (ringing) {
                 Prefs.get(this).edit().putInt("auto_snoozes", 0).apply(); // odložil člověk → je u budíku
@@ -88,6 +117,118 @@ public class RingService extends Service {
         return START_NOT_STICKY;
     }
 
+    // ------------------------------------------------------------------ budík s úkolem
+    private void startTask() {
+        taskStart = lastOk = System.currentTimeMillis();
+        taskStarted = false;
+        h.post(taskPoll);
+    }
+
+    private final Runnable taskPoll = new Runnable() {
+        public void run() {
+            if (!ringing || !task) return;
+            final boolean first = !taskStarted;
+            new Thread(new Runnable() {
+                public void run() {
+                    org.json.JSONObject st = first ? WakeTask.start(RingService.this, alarmId) : WakeTask.status(RingService.this);
+                    if (st != null && !st.optBoolean("active") && !st.optBoolean("solved") && !first) {
+                        st = WakeTask.start(RingService.this, alarmId); // server se mezitím restartoval
+                    }
+                    final org.json.JSONObject fs = st;
+                    h.post(new Runnable() {
+                        public void run() {
+                            onTaskStatus(fs, first);
+                        }
+                    });
+                }
+            }).start();
+        }
+    };
+
+    private void onTaskStatus(org.json.JSONObject st, boolean first) {
+        if (!ringing || !task) return;
+        long now = System.currentTimeMillis();
+        if (st != null) {
+            taskStarted = true;
+            lastOk = now;
+            serverDown = false;
+            if (st.optBoolean("solved")) {
+                dismiss(); // úkol splněn → ranní tisk, světlo, rádio
+                return;
+            }
+            if (st.optBoolean("scanned") && !scanned) {
+                scanned = true;
+                scannedAt = now;
+                stopSound(); // QR naskenován → už nezvoní, i když minuta uběhla
+            }
+        } else if (now - lastOk > SERVER_DOWN) {
+            serverDown = true; // RingActivity nabídne nouzové vypnutí
+        }
+        if (scanned && now - scannedAt > TASK_SOLVE_MAX) { // příklady nedodělané, ale vzhůru je
+            dismiss();
+            return;
+        }
+        if (!scanned && now - taskStart > TASK_MAX) { // nikdo nereaguje – ať nezvoní donekonečna
+            stopAll();
+            return;
+        }
+        h.postDelayed(taskPoll, 2000);
+    }
+
+    private void mute() {
+        if (muteUsed || scanned) return;
+        muteUsed = true;
+        mutedUntil = System.currentTimeMillis() + MUTE_MS;
+        pauseSound();
+        h.postDelayed(new Runnable() {
+            public void run() {
+                mutedUntil = 0;
+                if (ringing && task && !scanned) resumeSound(); // nestihl to → zvoní dál
+            }
+        }, MUTE_MS);
+    }
+
+    private void emergency() {
+        new Thread(new Runnable() {
+            public void run() {
+                WakeTask.cancel(getApplicationContext());
+            }
+        }).start();
+        dismiss();
+    }
+
+    private void pauseSound() {
+        try {
+            if (player != null) player.pause();
+            if (tone != null) tone.stopTone();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void resumeSound() {
+        try {
+            if (player != null) player.start();
+            else if (tone != null) tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, (int) TASK_MAX);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void stopSound() {
+        if (player != null) {
+            try {
+                player.stop();
+            } catch (Exception ignored) {
+            }
+            player.release();
+            player = null;
+        }
+        if (tone != null) {
+            tone.release();
+            tone = null;
+        }
+        if (audio != null) audio.abandonAudioFocus(focus);
+    }
+
     @SuppressWarnings("deprecation")
     private void foreground() {
         Intent open = new Intent(this, RingActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -96,18 +237,20 @@ public class RingService extends Service {
                 new Intent(this, RingService.class).setAction(SNOOZE), PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stopPi = PendingIntent.getService(this, 22,
                 new Intent(this, RingService.class).setAction(DISMISS), PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = new Notification.Builder(this)
+        Notification.Builder nb = new Notification.Builder(this)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle("⏰ Budík")
-                .setContentText("Ťukni pro otevření")
+                .setContentTitle(task ? "⏰ Budík s úkolem" : "⏰ Budík")
+                .setContentText(task ? "Naskenuj QR kód v kuchyni" : "Ťukni pro otevření")
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setPriority(Notification.PRIORITY_MAX)
                 .setOngoing(true)
                 .setContentIntent(openPi)
-                .setFullScreenIntent(openPi, true) // druhá cesta, jak otevřít obrazovku budíku
-                .addAction(android.R.drawable.ic_media_pause, "Odložit", snoozePi)
-                .addAction(android.R.drawable.ic_lock_idle_alarm, "Vypnout", stopPi)
-                .build();
+                .setFullScreenIntent(openPi, true); // druhá cesta, jak otevřít obrazovku budíku
+        if (!task) {
+            nb.addAction(android.R.drawable.ic_media_pause, "Odložit", snoozePi)
+                    .addAction(android.R.drawable.ic_lock_idle_alarm, "Vypnout", stopPi);
+        }
+        Notification n = nb.build();
         startForeground(43, n);
     }
 
@@ -191,7 +334,9 @@ public class RingService extends Service {
 
     private void stopAll() {
         ringing = false;
+        task = false;
         h.removeCallbacks(auto);
+        h.removeCallbacks(taskPoll);
         if (player != null) {
             try {
                 player.stop();

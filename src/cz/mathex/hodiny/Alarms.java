@@ -27,6 +27,7 @@ final class Alarms {
         int id, hour, minute, days; // days: bit 0 = pondělí … bit 6 = neděle, 0 = jednorázový
         boolean on = true;
         boolean print; // po vypnutí vytisknout ranní zprávu
+        boolean task;  // budík s úkolem: ztichne až po QR v jiné místnosti + 3 příkladech (wake-server)
 
         String daysText() {
             if (days == 0) return "jednou";
@@ -67,6 +68,7 @@ final class Alarms {
                 a.days = o.optInt("d", 0);
                 a.on = o.optBoolean("on", true);
                 a.print = o.optBoolean("p", false);
+                a.task = o.optBoolean("t", false);
                 out.add(a);
             }
         } catch (Exception ignored) {
@@ -83,7 +85,7 @@ final class Alarms {
         JSONArray arr = new JSONArray();
         try {
             for (Alarm a : list) {
-                arr.put(new JSONObject().put("id", a.id).put("h", a.hour).put("m", a.minute).put("d", a.days).put("on", a.on).put("p", a.print));
+                arr.put(new JSONObject().put("id", a.id).put("h", a.hour).put("m", a.minute).put("d", a.days).put("on", a.on).put("p", a.print).put("t", a.task));
             }
         } catch (Exception ignored) {
         }

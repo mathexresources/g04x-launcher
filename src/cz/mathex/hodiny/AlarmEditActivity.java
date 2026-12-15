@@ -19,11 +19,11 @@ import java.util.Locale;
 public class AlarmEditActivity extends BaseActivity {
     private int id = -1;
     private int days;
-    private boolean print;
+    private boolean print, task;
     private WheelView hours, minutes;
     private TextView when1, when2;
     private LinearLayout step1, step2, daysBox;
-    private TextView onceBtn, repeatBtn, printPill;
+    private TextView onceBtn, repeatBtn, printPill, taskPill;
     private final TextView[] dayViews = new TextView[7];
 
     private int px(float f) {
@@ -41,6 +41,7 @@ public class AlarmEditActivity extends BaseActivity {
         int m0 = a != null ? a.minute : Prefs.get(this).getInt("last_m", 0);
         days = a != null ? a.days : 0;
         print = a != null ? a.print : Prefs.get(this).getBoolean("last_print", true);
+        task = a != null ? a.task : Prefs.get(this).getBoolean("last_task", false);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
@@ -148,29 +149,61 @@ public class AlarmEditActivity extends BaseActivity {
         dbl.topMargin = px(.025f);
         step2.addView(daysBox, dbl);
 
-        // ranní tisk
+        // ranní tisk + úkol vedle sebe
+        LinearLayout opts = Ui.box(this, false);
         LinearLayout pr = Ui.box(this, false);
         pr.setGravity(Gravity.CENTER_VERTICAL);
         pr.setBackground(Ui.tile(this, Ui.TILE, .04f));
-        pr.setPadding(px(.04f), 0, px(.025f), 0);
+        pr.setPadding(px(.03f), 0, px(.02f), 0);
         pr.addView(Ui.icon(this, R.drawable.ic_printer, Ui.INK, .05f));
-        TextView pt = Ui.text(this, "Po vypnutí vytisknout ranní zprávu", .04f, Ui.INK);
+        TextView pt = Ui.text(this, "Ranní tisk", .038f, Ui.INK);
         LinearLayout.LayoutParams ptl = Ui.lp(0, -2, 1f);
         ptl.leftMargin = px(.025f);
         pr.addView(pt, ptl);
         printPill = Ui.text(this, "", .036f, Ui.INK);
         printPill.setTypeface(Ui.medium());
         printPill.setGravity(Gravity.CENTER);
-        pr.addView(printPill, new LinearLayout.LayoutParams(px(.17f), px(.085f)));
+        pr.addView(printPill, new LinearLayout.LayoutParams(px(.15f), px(.085f)));
         pr.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 print = !print;
                 render2();
             }
         });
+        opts.addView(pr, Ui.lp(0, -1, 1f));
+
+        LinearLayout tr = Ui.box(this, false);
+        tr.setGravity(Gravity.CENTER_VERTICAL);
+        tr.setBackground(Ui.tile(this, Ui.TILE, .04f));
+        tr.setPadding(px(.03f), 0, px(.02f), 0);
+        tr.addView(Ui.icon(this, R.drawable.ic_alarm, Ui.INK, .05f));
+        LinearLayout tcol = Ui.box(this, true);
+        tcol.addView(Ui.text(this, "Úkol", .038f, Ui.INK));
+        tcol.addView(Ui.text(this, "QR v kuchyni + 3 příklady", .027f, Ui.DIM));
+        LinearLayout.LayoutParams tcl = Ui.lp(0, -2, 1f);
+        tcl.leftMargin = px(.02f);
+        tr.addView(tcol, tcl);
+        taskPill = Ui.text(this, "", .036f, Ui.INK);
+        taskPill.setTypeface(Ui.medium());
+        taskPill.setGravity(Gravity.CENTER);
+        tr.addView(taskPill, new LinearLayout.LayoutParams(px(.15f), px(.085f)));
+        tr.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!task && !WakeTask.configured(AlarmEditActivity.this)) {
+                    android.widget.Toast.makeText(AlarmEditActivity.this,
+                            "Nejdřív nastav server úkolu: Nastavení → Budík", android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                task = !task;
+                render2();
+            }
+        });
+        LinearLayout.LayoutParams trl = Ui.lp(0, -1, 1f);
+        trl.leftMargin = px(.02f);
+        opts.addView(tr, trl);
         LinearLayout.LayoutParams prl = new LinearLayout.LayoutParams(-1, px(.13f));
         prl.topMargin = px(.025f);
-        step2.addView(pr, prl);
+        step2.addView(opts, prl);
 
         step2.addView(new View(this), Ui.lp(-1, 0, 1f));
 
@@ -262,6 +295,7 @@ public class AlarmEditActivity extends BaseActivity {
         a.days = days;
         a.on = true;
         a.print = print;
+        a.task = task;
         return a;
     }
 
@@ -287,6 +321,9 @@ public class AlarmEditActivity extends BaseActivity {
         printPill.setText(print ? "ZAP" : "VYP");
         printPill.setTextColor(print ? Ui.ON_AMBER : Ui.DIM);
         printPill.setBackground(Ui.round(print ? Ui.AMBER : Ui.TILE_PRESSED, px(.05f)));
+        taskPill.setText(task ? "ZAP" : "VYP");
+        taskPill.setTextColor(task ? Ui.ON_AMBER : Ui.DIM);
+        taskPill.setBackground(Ui.round(task ? Ui.AMBER : Ui.TILE_PRESSED, px(.05f)));
         updateWhen();
     }
 
@@ -316,8 +353,10 @@ public class AlarmEditActivity extends BaseActivity {
         a.minute = c.minute;
         a.days = c.days;
         a.print = c.print;
+        a.task = c.task;
         a.on = true;
-        Prefs.get(this).edit().putInt("last_h", a.hour).putInt("last_m", a.minute).putBoolean("last_print", a.print).apply();
+        Prefs.get(this).edit().putInt("last_h", a.hour).putInt("last_m", a.minute).putBoolean("last_print", a.print)
+                .putBoolean("last_task", a.task).apply();
         Alarms.save(this, all);
         long t = Alarms.nextTrigger(a, System.currentTimeMillis());
         if (t > 0) {
